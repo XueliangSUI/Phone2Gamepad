@@ -18,10 +18,11 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref_name }}
+      - name: Checkout (SHA-256 compatible)
+        shell: pwsh
+        run: |
+          $ref = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "main" } else { "${{ github.ref_name }}" }
+          git clone --depth 1 --branch $ref "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
