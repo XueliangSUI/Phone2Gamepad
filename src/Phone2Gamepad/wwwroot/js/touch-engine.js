@@ -137,7 +137,7 @@ window.P2GTouchEngine = (() => {
     if (ctrl) ctrl.classList.remove('active');
     if (knob) knob.style.transform = 'translate(-50%, -50%)';
     if (options.stickMode === 'floating') {
-      window.P2GLayoutEditor.applyLayout();
+      window.P2GLayoutEditor.applyControlLayout(side === 'left' ? 'lstick' : 'rstick');
     }
 
     if (side === 'left') {

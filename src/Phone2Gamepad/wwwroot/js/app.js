@@ -3,6 +3,7 @@
 (() => {
   const SETTINGS_KEY = 'p2g_settings_v1';
   const CLIENT_ID_KEY = 'p2g_client_id_v1';
+  const HOST_KICKED_CLOSE_CODE = 4001;
 
   const {
     INPUT_FRAME_SIZE,
@@ -12,6 +13,7 @@
     decodeRumbleFrame,
   } = window.P2GProtocol;
 
+  const statusPill = document.querySelector('.status-pill');
   const connDot = document.getElementById('conn-dot');
   const connText = document.getElementById('conn-text');
   const settingsModal = document.getElementById('settings-modal');
@@ -22,6 +24,7 @@
   let rtcDc = null;
   let reconnectTimer = null;
   let reconnectDelay = 500;
+  let manualReconnectRequired = false;
   let dirty = true;
   let lastSentAt = 0;
   let portraitDismissed = false;
@@ -76,6 +79,9 @@
     lastStatusState = { mode, key, arg };
     connDot.className = `dot ${mode}`;
     connText.textContent = arg ? window.P2GI18n.t(key, arg) : window.P2GI18n.t(key);
+    if (statusPill) {
+      statusPill.classList.toggle('clickable', manualReconnectRequired);
+    }
   }
 
   function isUdpOpen() {
@@ -210,6 +216,7 @@
   }
 
   function connectWebSocket() {
+    manualReconnectRequired = false;
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -249,6 +256,17 @@
     socket.addEventListener('close', (ev) => {
       if (ws === socket) ws = null;
       closeWebRtc();
+
+      const kickedByHost =
+        ev.code === HOST_KICKED_CLOSE_CODE ||
+        ev.reason === 'Disconnected by host';
+      if (kickedByHost) {
+        manualReconnectRequired = true;
+        window.P2GTouchEngine.resetAll();
+        setStatus('disconnected', 'kickedByHost');
+        return;
+      }
+
       if (ev.reason) setStatus('disconnected', 'disconnectedReason', ev.reason);
       else setStatus('disconnected', 'disconnected');
       reconnectTimer = setTimeout(connectWebSocket, reconnectDelay);
@@ -498,6 +516,14 @@
   }
 
   // Bootstrap
+  if (statusPill) {
+    statusPill.addEventListener('click', () => {
+      if (manualReconnectRequired) {
+        reconnectDelay = 500;
+        connectWebSocket();
+      }
+    });
+  }
   document.getElementById('btn-lang').addEventListener('click', () => window.P2GI18n.toggle());
   window.P2GI18n.onChange(() => {
     setStatus(lastStatusState.mode, lastStatusState.key, lastStatusState.arg);

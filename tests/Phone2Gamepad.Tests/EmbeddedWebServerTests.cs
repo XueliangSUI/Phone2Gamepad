@@ -117,4 +117,62 @@ public class EmbeddedWebServerTests
 
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
     }
+
+    [Fact]
+    public async Task WebSocket_KickSlot_SendsHostKickedCloseStatusAndAllowsReconnect()
+    {
+        using var factory = new MockFactory();
+        using var slots = new SlotManager(factory, startWatchdogLoop: false);
+        await using var server = new EmbeddedWebServer(slots);
+
+        await server.StartAsync(54850);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var ws1 = new ClientWebSocket();
+        await ws1.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/ws?id=phone-kick&name=Pixel"), timeout.Token);
+
+        for (int i = 0; i < 20 && !slots.GetSnapshots()[0].IsConnected; i++)
+            await Task.Delay(15, timeout.Token);
+        Assert.True(slots.GetSnapshots()[0].IsConnected);
+
+        var receiveCloseTask = Task.Run(async () =>
+        {
+            byte[] rx = new byte[64];
+            while (true)
+            {
+                var res = await ws1.ReceiveAsync(rx, timeout.Token);
+                if (res.MessageType == WebSocketMessageType.Close)
+                {
+                    if (ws1.State == WebSocketState.CloseReceived)
+                        await ws1.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ack", timeout.Token);
+                    return res;
+                }
+            }
+        });
+
+        await slots.KickSlotAsync(0);
+        var closeRes = await receiveCloseTask;
+
+        Assert.Equal(WebSocketMessageType.Close, closeRes.MessageType);
+        Assert.Equal(EmbeddedWebServer.HostKickedCloseStatus, closeRes.CloseStatus);
+        Assert.Equal("Disconnected by host", closeRes.CloseStatusDescription);
+        Assert.False(slots.GetSnapshots()[0].IsConnected);
+
+        // Reconnecting manually with the same clientId should acquire the slot cleanly
+        using var ws2 = new ClientWebSocket();
+        await ws2.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/ws?id=phone-kick&name=Pixel"), timeout.Token);
+
+        var expected = new GamepadState(GamepadButtons.B, 0, 255, 0, 0, 0, 0);
+        byte[] tx = new byte[ProtocolCodec.InputFrameSize];
+        ProtocolCodec.WriteInputFrame(expected, tx);
+        await ws2.SendAsync(tx, WebSocketMessageType.Binary, true, timeout.Token);
+
+        for (int i = 0; i < 20 && factory.Created[^1].LastState != expected; i++)
+            await Task.Delay(15, timeout.Token);
+
+        Assert.True(slots.GetSnapshots()[0].IsConnected);
+        Assert.Equal(expected, factory.Created[^1].LastState);
+
+        await ws2.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", timeout.Token);
+    }
 }
