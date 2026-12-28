@@ -21,5 +21,6 @@ public interface IVirtualGamepadFactory : IDisposable
 {
     bool IsDriverAvailable { get; }
     string? DriverError { get; }
+    bool TryInitializeDriver();
     IVirtualGamepad CreateGamepad();
 }

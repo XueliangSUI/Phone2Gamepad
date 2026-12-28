@@ -37,6 +37,7 @@ public class SlotManagerTests
     {
         public bool IsDriverAvailable { get; set; } = true;
         public string? DriverError => IsDriverAvailable ? null : "Driver missing";
+        public bool TryInitializeDriver() => IsDriverAvailable;
         public List<FakeGamepad> Created { get; } = [];
 
         public IVirtualGamepad CreateGamepad()

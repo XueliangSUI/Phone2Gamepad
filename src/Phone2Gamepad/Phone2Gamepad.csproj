@@ -9,7 +9,7 @@
     <AssemblyName>Phone2Gamepad</AssemblyName>
     <RootNamespace>Phone2Gamepad</RootNamespace>
     <Product>Phone2Gamepad</Product>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Description>Turn your phone into an Xbox gamepad via QR code.</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>

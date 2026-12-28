@@ -114,8 +114,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _connectionUrl;
     private BitmapImage? _qrCodeImage;
     private bool _isViGEmOk;
+    private bool _isInstallingViGEm;
+    private string _viGEmButtonText = string.Empty;
     private string _viGEmStatusText = string.Empty;
     private bool _isFirewallOk;
+    private bool _hasAnyFirewallRule;
     private string _firewallStatusText = string.Empty;
     private string _statusMessage;
 
@@ -155,6 +158,28 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set { if (_isViGEmOk != value) { _isViGEmOk = value; OnPropertyChanged(); } }
     }
 
+    public bool IsInstallingViGEm
+    {
+        get => _isInstallingViGEm;
+        private set
+        {
+            if (_isInstallingViGEm != value)
+            {
+                _isInstallingViGEm = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanInstallViGEm));
+            }
+        }
+    }
+
+    public bool CanInstallViGEm => !_isInstallingViGEm;
+
+    public string ViGEmButtonText
+    {
+        get => _viGEmButtonText;
+        private set { if (_viGEmButtonText != value) { _viGEmButtonText = value; OnPropertyChanged(); } }
+    }
+
     public string ViGEmStatusText
     {
         get => _viGEmStatusText;
@@ -165,6 +190,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         get => _isFirewallOk;
         private set { if (_isFirewallOk != value) { _isFirewallOk = value; OnPropertyChanged(); } }
+    }
+
+    public bool HasAnyFirewallRule
+    {
+        get => _hasAnyFirewallRule;
+        private set { if (_hasAnyFirewallRule != value) { _hasAnyFirewallRule = value; OnPropertyChanged(); } }
     }
 
     public string FirewallStatusText
@@ -185,6 +216,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _gamepadFactory = gamepadFactory;
         _connectionUrl = L.StartingServer;
         _statusMessage = L.DefaultStatusMessage;
+        _viGEmButtonText = L.DownloadViGEmText;
+        _isViGEmOk = _gamepadFactory.IsDriverAvailable;
+        _viGEmStatusText = _isViGEmOk ? L.ViGEmOk : L.ViGEmMissing;
 
         for (int i = 0; i < SlotManager.MaxSlots; i++)
             Slots.Add(new SlotCardViewModel(i));
@@ -197,6 +231,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         foreach (var slot in Slots)
             slot.RefreshLocalization();
+        if (!IsInstallingViGEm)
+            ViGEmButtonText = L.DownloadViGEmText;
         RefreshEnvironmentChecks();
         StatusMessage = L.DefaultStatusMessage;
     }
@@ -251,11 +287,67 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void RefreshEnvironmentChecks()
     {
+        if (!_gamepadFactory.IsDriverAvailable)
+            _gamepadFactory.TryInitializeDriver();
+
         IsViGEmOk = _gamepadFactory.IsDriverAvailable;
         ViGEmStatusText = IsViGEmOk ? L.ViGEmOk : L.ViGEmMissing;
 
-        IsFirewallOk = _port > 0 && EnvironmentChecker.IsFirewallRulePresent(_port);
+        var fwStatus = _port > 0
+            ? EnvironmentChecker.GetFirewallStatus(_port)
+            : new FirewallStatus(false, false);
+
+        IsFirewallOk = fwStatus.IsHardenedConfigured;
+        HasAnyFirewallRule = fwStatus.HasAnyRule;
         FirewallStatusText = IsFirewallOk ? L.FirewallOk(_port) : L.FirewallMissing(_port);
+    }
+
+    public bool TryDetectViGEmDriver()
+    {
+        if (IsViGEmOk) return true;
+        if (_gamepadFactory.TryInitializeDriver())
+        {
+            IsViGEmOk = true;
+            ViGEmStatusText = L.ViGEmOk;
+            StatusMessage = L.ViGEmInstalledAutoDetected;
+            return true;
+        }
+        return false;
+    }
+
+    public async Task InstallViGEmAsync()
+    {
+        if (IsInstallingViGEm || IsViGEmOk) return;
+        IsInstallingViGEm = true;
+        ViGEmButtonText = L.InstallingViGEmDownloading(0);
+
+        try
+        {
+            var progress = new Progress<int>(pct => ViGEmButtonText = L.InstallingViGEmDownloading(pct));
+            var (launched, error) = await EnvironmentChecker.DownloadAndRunViGEmInstallerAsync(
+                progress,
+                onInstallerStarted: () => ViGEmButtonText = L.InstallingViGEmWaiting);
+
+            if (!launched)
+            {
+                StatusMessage = L.ViGEmDownloadFallback(error);
+                EnvironmentChecker.OpenUrl(EnvironmentChecker.ViGEmDownloadUrl);
+            }
+            else
+            {
+                // Poll briefly in case the kernel service takes a second to register
+                for (int i = 0; i < 6; i++)
+                {
+                    if (TryDetectViGEmDriver()) break;
+                    await Task.Delay(500);
+                }
+            }
+        }
+        finally
+        {
+            IsInstallingViGEm = false;
+            ViGEmButtonText = L.DownloadViGEmText;
+        }
     }
 
     public void RefreshSlots()
@@ -290,11 +382,28 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void FixFirewall()
     {
         if (_port <= 0) return;
-        if (EnvironmentChecker.TryAddFirewallRuleElevated(_port, out string? error))
-            StatusMessage = L.FirewallAllowed(_port);
-        else
-            StatusMessage = L.FirewallFailed(error);
+        var result = EnvironmentChecker.TryAddFirewallRuleElevated(_port, out string? error);
+        StatusMessage = result switch
+        {
+            FirewallOperationResult.Success => L.FirewallAllowed(_port),
+            FirewallOperationResult.Cancelled => L.FirewallCancelled,
+            _ => L.FirewallFailed(error)
+        };
         RefreshEnvironmentChecks();
+    }
+
+    public void RemoveFirewallRules()
+    {
+        if (_port <= 0) return;
+        var result = EnvironmentChecker.TryRemoveFirewallRulesElevated(_port, out string? error);
+        RefreshEnvironmentChecks();
+        StatusMessage = result switch
+        {
+            FirewallOperationResult.Success when !HasAnyFirewallRule => L.FirewallRemoved,
+            FirewallOperationResult.Success => L.FirewallRemoveFailed("rules still present"),
+            FirewallOperationResult.Cancelled => L.FirewallCancelled,
+            _ => L.FirewallRemoveFailed(error)
+        };
     }
 
     private void UpdateConnectionUrlAndQr()

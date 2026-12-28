@@ -133,33 +133,59 @@ public sealed class ViGEmGamepad : IVirtualGamepad
 
 public sealed class ViGEmGamepadFactory : IVirtualGamepadFactory
 {
-    private readonly ViGEmClient? _client;
+    private readonly object _sync = new();
+    private ViGEmClient? _client;
 
-    public bool IsDriverAvailable => _client is not null;
-    public string? DriverError { get; }
+    public bool IsDriverAvailable
+    {
+        get { lock (_sync) return _client is not null; }
+    }
+
+    public string? DriverError { get; private set; }
 
     public ViGEmGamepadFactory()
     {
-        try
+        TryInitializeDriver();
+    }
+
+    public bool TryInitializeDriver()
+    {
+        lock (_sync)
         {
-            _client = new ViGEmClient();
-        }
-        catch (Exception ex)
-        {
-            DriverError = ex.Message;
+            if (_client is not null)
+                return true;
+
+            try
+            {
+                _client = new ViGEmClient();
+                DriverError = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                DriverError = ex.Message;
+                return false;
+            }
         }
     }
 
     public IVirtualGamepad CreateGamepad()
     {
-        if (_client is null)
-            throw new InvalidOperationException($"ViGEmBus driver is not available: {DriverError}");
+        lock (_sync)
+        {
+            if (_client is null)
+                throw new InvalidOperationException($"ViGEmBus driver is not available: {DriverError}");
 
-        return new ViGEmGamepad(_client);
+            return new ViGEmGamepad(_client);
+        }
     }
 
     public void Dispose()
     {
-        _client?.Dispose();
+        lock (_sync)
+        {
+            _client?.Dispose();
+            _client = null;
+        }
     }
 }

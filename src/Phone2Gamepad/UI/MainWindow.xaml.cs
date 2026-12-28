@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     private readonly SlotManager _slotManager;
     private readonly NativeTrayIcon _trayIcon;
     private readonly DispatcherTimer _networkDebounceTimer;
+    private readonly DispatcherTimer _driverPollTimer;
 
     public MainWindow(MainViewModel viewModel, SlotManager slotManager)
     {
@@ -29,6 +30,22 @@ public partial class MainWindow : Window
             _networkDebounceTimer.Stop();
             _viewModel.RefreshAdapters(isAutoRefresh: true);
         };
+
+        _driverPollTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+        _driverPollTimer.Tick += (_, _) =>
+        {
+            if (_viewModel.TryDetectViGEmDriver())
+            {
+                _driverPollTimer.Stop();
+            }
+        };
+        if (!_viewModel.IsViGEmOk)
+        {
+            _driverPollTimer.Start();
+        }
 
         _slotManager.SlotsChanged += OnSlotsChanged;
         _viewModel.L.LanguageChanged += OnLanguageChanged;
@@ -116,9 +133,16 @@ public partial class MainWindow : Window
         _viewModel.FixFirewall();
     }
 
-    private void OnDownloadViGEmClick(object sender, RoutedEventArgs e)
+    private void OnRemoveFirewallClick(object sender, RoutedEventArgs e)
     {
-        EnvironmentChecker.OpenUrl(EnvironmentChecker.ViGEmDownloadUrl);
+        _viewModel.RemoveFirewallRules();
+    }
+
+    private async void OnDownloadViGEmClick(object sender, RoutedEventArgs e)
+    {
+        await _viewModel.InstallViGEmAsync();
+        if (_viewModel.IsViGEmOk)
+            _driverPollTimer.Stop();
     }
 
     private void OnMinimizeToTrayClick(object sender, RoutedEventArgs e)
@@ -145,6 +169,7 @@ public partial class MainWindow : Window
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         _viewModel.L.LanguageChanged -= OnLanguageChanged;
         _networkDebounceTimer.Stop();
+        _driverPollTimer.Stop();
         _slotManager.SlotsChanged -= OnSlotsChanged;
         _viewModel.Dispose();
         _trayIcon.Dispose();

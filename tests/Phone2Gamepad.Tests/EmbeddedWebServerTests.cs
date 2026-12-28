@@ -27,6 +27,7 @@ public class EmbeddedWebServerTests
     {
         public bool IsDriverAvailable => true;
         public string? DriverError => null;
+        public bool TryInitializeDriver() => true;
         public List<MockGamepad> Created { get; } = [];
         public IVirtualGamepad CreateGamepad()
         {
