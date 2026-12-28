@@ -1,0 +1,67 @@
+name: Build and Upload Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach binaries to (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve release tag
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Target Release Tag: $tag"
+
+      - name: Run unit & integration tests
+        run: dotnet test Phone2Gamepad.sln -c Release
+
+      - name: Publish Standalone (Zero .NET Dependency)
+        run: dotnet publish src/Phone2Gamepad/Phone2Gamepad.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish/standalone
+
+      - name: Publish RequiresDotNet8 (Lightweight)
+        run: dotnet publish src/Phone2Gamepad/Phone2Gamepad.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish/lite
+
+      - name: Stage named release binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path publish/release | Out-Null
+          Copy-Item "publish/standalone/Phone2Gamepad.exe" "publish/release/Phone2Gamepad-$env:RELEASE_TAG-win-x64-Standalone.exe"
+          Copy-Item "publish/lite/Phone2Gamepad.exe" "publish/release/Phone2Gamepad-$env:RELEASE_TAG-win-x64-RequiresDotNet8.exe"
+          Get-ChildItem publish/release
+
+      - name: Upload binaries to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          $standalone = "publish/release/Phone2Gamepad-$tag-win-x64-Standalone.exe"
+          $lite = "publish/release/Phone2Gamepad-$tag-win-x64-RequiresDotNet8.exe"
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $standalone $lite --title "Phone2Gamepad $tag" --generate-notes
+          } else {
+            gh release upload $tag $standalone $lite --clobber
+          }
