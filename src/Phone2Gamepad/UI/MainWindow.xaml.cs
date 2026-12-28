@@ -1,10 +1,8 @@
-using System.Drawing;
 using System.Net.NetworkInformation;
 using System.Windows;
 using System.Windows.Threading;
 using Phone2Gamepad.Gamepad;
 using Phone2Gamepad.Server;
-using Forms = System.Windows.Forms;
 
 namespace Phone2Gamepad.UI;
 
@@ -12,9 +10,7 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly SlotManager _slotManager;
-    private readonly Forms.NotifyIcon _trayIcon;
-    private readonly Forms.ToolStripMenuItem _trayShowItem;
-    private readonly Forms.ToolStripMenuItem _trayExitItem;
+    private readonly NativeTrayIcon _trayIcon;
     private readonly DispatcherTimer _networkDebounceTimer;
 
     public MainWindow(MainViewModel viewModel, SlotManager slotManager)
@@ -34,21 +30,23 @@ public partial class MainWindow : Window
             _viewModel.RefreshAdapters(isAutoRefresh: true);
         };
 
-        _trayShowItem = new Forms.ToolStripMenuItem(_viewModel.L.TrayShow, null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
-        _trayExitItem = new Forms.ToolStripMenuItem(_viewModel.L.TrayExit, null, (_, _) => Dispatcher.Invoke(ExitApplication));
-
         _slotManager.SlotsChanged += OnSlotsChanged;
         _viewModel.L.LanguageChanged += OnLanguageChanged;
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
-        _trayIcon = CreateTrayIcon();
+
+        _trayIcon = new NativeTrayIcon(
+            this,
+            _viewModel.L.TrayText,
+            _viewModel.L.TrayShow,
+            _viewModel.L.TrayExit,
+            onShow: () => Dispatcher.Invoke(RestoreFromTray),
+            onExit: () => Dispatcher.Invoke(ExitApplication));
     }
 
     private void OnLanguageChanged()
     {
-        _trayIcon.Text = _viewModel.L.TrayText;
-        _trayShowItem.Text = _viewModel.L.TrayShow;
-        _trayExitItem.Text = _viewModel.L.TrayExit;
+        _trayIcon.UpdateText(_viewModel.L.TrayText, _viewModel.L.TrayShow, _viewModel.L.TrayExit);
     }
 
     private void OnNetworkChanged(object? sender, EventArgs e)
@@ -58,33 +56,6 @@ public partial class MainWindow : Window
             _networkDebounceTimer.Stop();
             _networkDebounceTimer.Start();
         });
-    }
-
-    private Forms.NotifyIcon CreateTrayIcon()
-    {
-        var icon = LoadEmbeddedAppIcon();
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(_trayShowItem);
-        menu.Items.Add(_trayExitItem);
-
-        var tray = new Forms.NotifyIcon
-        {
-            Text = _viewModel.L.TrayText,
-            Icon = icon,
-            ContextMenuStrip = menu,
-            Visible = true
-        };
-        tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
-        return tray;
-    }
-
-    private static Icon LoadEmbeddedAppIcon()
-    {
-        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Assets/app.ico");
-        if (stream is not null)
-            return new Icon(stream);
-
-        return SystemIcons.Application;
     }
 
     private void OnSlotsChanged()
@@ -101,7 +72,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            System.Windows.Clipboard.SetText(_viewModel.ConnectionUrl);
+            Clipboard.SetText(_viewModel.ConnectionUrl);
             _viewModel.StatusMessage = _viewModel.L.CopiedUrl(_viewModel.ConnectionUrl);
         }
         catch (Exception ex)
@@ -153,7 +124,7 @@ public partial class MainWindow : Window
     private void OnMinimizeToTrayClick(object sender, RoutedEventArgs e)
     {
         Hide();
-        _trayIcon.ShowBalloonTip(1500, _viewModel.L.TrayBalloonTitle, _viewModel.L.TrayBalloonBody, Forms.ToolTipIcon.Info);
+        _trayIcon.ShowBalloonTip(_viewModel.L.TrayBalloonTitle, _viewModel.L.TrayBalloonBody);
     }
 
     private void RestoreFromTray()
@@ -176,8 +147,6 @@ public partial class MainWindow : Window
         _networkDebounceTimer.Stop();
         _slotManager.SlotsChanged -= OnSlotsChanged;
         _viewModel.Dispose();
-        _trayIcon.Visible = false;
-        _trayIcon.Icon?.Dispose();
         _trayIcon.Dispose();
         base.OnClosed(e);
     }
