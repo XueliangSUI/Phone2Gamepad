@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#17233B" />
+      <stop offset="100%" stop-color="#090E1A" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.20" />
+      <stop offset="60%" stop-color="#38BDF8" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#090E1A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131E33" />
+      <stop offset="100%" stop-color="#0B1220" />
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle Icon Base -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)" />
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#glow)" />
+  <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3" />
+
+  <!-- Subtle Shoulder Triggers (LB / RB) -->
+  <rect x="116" y="130" width="84" height="14" rx="7" fill="#64748B" />
+  <rect x="312" y="130" width="84" height="14" rx="7" fill="#64748B" />
+
+  <!-- Minimalist Horizontal Phone-Gamepad Body -->
+  <rect x="74" y="152" width="364" height="214" rx="48" fill="url(#screen)" stroke="url(#frame)" stroke-width="16" />
+
+  <!-- Left Side: Precision Rounded D-Pad -->
+  <g fill="#F8FAFC">
+    <rect x="158" y="213" width="26" height="92" rx="11" />
+    <rect x="125" y="246" width="92" height="26" rx="11" />
+  </g>
+
+  <!-- Subtle Center Divider Pill (Phone Speaker / Guide Accent) -->
+  <rect x="249" y="240" width="14" height="38" rx="7" fill="#334155" />
+
+  <!-- Right Side: Minimalist 4-Button Diamond with Signature Emerald A-Dot -->
+  <circle cx="341" cy="221" r="15" fill="#E2E8F0" />
+  <circle cx="303" cy="259" r="15" fill="#E2E8F0" />
+  <circle cx="379" cy="259" r="15" fill="#E2E8F0" />
+  <circle cx="341" cy="297" r="16" fill="#22C55E" />
+</svg>
