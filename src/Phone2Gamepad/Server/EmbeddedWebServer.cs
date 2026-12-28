@@ -18,6 +18,7 @@ namespace Phone2Gamepad.Server;
 public sealed class EmbeddedWebServer : IAsyncDisposable
 {
     public const int DefaultPort = 52690;
+    public const WebSocketCloseStatus HostKickedCloseStatus = (WebSocketCloseStatus)4001;
 
     private readonly SlotManager _slotManager;
     private readonly FileExtensionContentTypeProvider _contentTypeProvider = new();
@@ -181,6 +182,8 @@ public sealed class EmbeddedWebServer : IAsyncDisposable
             context.RequestAborted,
             _cts?.Token ?? CancellationToken.None);
 
+        var sessionEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int disconnectedByServer = 0;
         WebRtcSession? webRtc = null;
 
         async Task SendWsSafeAsync(byte[] payload, WebSocketMessageType msgType)
@@ -228,19 +231,48 @@ public sealed class EmbeddedWebServer : IAsyncDisposable
 
         async Task DisconnectAsync()
         {
+            Interlocked.Exchange(ref disconnectedByServer, 1);
             try
             {
-                sessionCts.Cancel();
                 if (socket.State == WebSocketState.Open)
                 {
                     using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Disconnected by host", closeTimeout.Token);
+                    bool lockTaken = false;
+                    try
+                    {
+                        lockTaken = await sendLock.WaitAsync(TimeSpan.FromMilliseconds(300), closeTimeout.Token);
+                        if (socket.State == WebSocketState.Open)
+                        {
+                            await socket.CloseOutputAsync(
+                                HostKickedCloseStatus,
+                                "Disconnected by host",
+                                closeTimeout.Token);
+                        }
+                    }
+                    finally
+                    {
+                        if (lockTaken)
+                            sendLock.Release();
+                    }
+
+                    // Allow the client to receive the close frame cleanly before aborting ReceiveAsync
+                    try
+                    {
+                        await sessionEnded.Task.WaitAsync(TimeSpan.FromMilliseconds(300));
+                        return;
+                    }
+                    catch (TimeoutException)
+                    {
+                        // Client did not echo close in time; fall through to force cancel
+                    }
                 }
             }
             catch
             {
                 // Ignore
             }
+
+            try { sessionCts.Cancel(); } catch { /* ignore */ }
         }
 
         if (!_slotManager.TryAcquireSlot(clientId, deviceName, OnRumble, DisconnectAsync, out _))
@@ -304,7 +336,9 @@ public sealed class EmbeddedWebServer : IAsyncDisposable
             sessionCts.Cancel();
             try { await pingTask; } catch { /* ignore */ }
             webRtc?.Dispose();
-            _slotManager.ReleaseClient(clientId);
+            if (Volatile.Read(ref disconnectedByServer) == 0)
+                _slotManager.ReleaseClient(clientId);
+            sessionEnded.TrySetResult();
         }
     }
 

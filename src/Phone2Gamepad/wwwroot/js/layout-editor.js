@@ -92,18 +92,25 @@ window.P2GLayoutEditor = (() => {
     return store.presets[currentPreset];
   }
 
+  function applyControlElement(el, layout = getLayout()) {
+    const id = el.dataset.control;
+    const cfg = layout[id] || PRESETS.default[id];
+    if (!cfg) return;
+    el.style.left = `${cfg.x}%`;
+    el.style.top = `${cfg.y}%`;
+    el.style.setProperty('--scale', cfg.scale);
+    el.style.setProperty('--opacity', cfg.opacity);
+    el.classList.toggle('hidden-in-play', !cfg.visible);
+  }
+
+  function applyControlLayout(id) {
+    const el = document.querySelector(`.gp-control[data-control="${id}"]`);
+    if (el) applyControlElement(el);
+  }
+
   function applyLayout() {
     const layout = getLayout();
-    document.querySelectorAll('.gp-control').forEach((el) => {
-      const id = el.dataset.control;
-      const cfg = layout[id] || PRESETS.default[id];
-      if (!cfg) return;
-      el.style.left = `${cfg.x}%`;
-      el.style.top = `${cfg.y}%`;
-      el.style.setProperty('--scale', cfg.scale);
-      el.style.setProperty('--opacity', cfg.opacity);
-      el.classList.toggle('hidden-in-play', !cfg.visible);
-    });
+    document.querySelectorAll('.gp-control').forEach((el) => applyControlElement(el, layout));
     presetSelect.value = currentPreset;
   }
 
@@ -216,5 +223,6 @@ window.P2GLayoutEditor = (() => {
     init,
     isEditing: () => editing,
     applyLayout,
+    applyControlLayout,
   };
 })();
